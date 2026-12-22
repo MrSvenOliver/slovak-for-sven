@@ -1,0 +1,4 @@
+Französische Sprachaufnahmen der Lern-App.
+Diese Aufnahmen sind maschinell erzeugt (synthetische Stimme), kein Mensch hat sie gesprochen.
+Erzeugt am 22.12.2026 mit Supertonic 3 von Supertone Inc. (Modell unter BigScience Open RAIL-M).
+Modell: https://huggingface.co/Supertone/supertonic-3
