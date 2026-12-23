@@ -1,0 +1,4 @@
+US-englische Sprachaufnahmen der Lern-App.
+Diese Aufnahmen sind maschinell erzeugt (synthetische Stimme), kein Mensch hat sie gesprochen.
+Erzeugt am 23.12.2026 mit Kokoro v1.0 (Stimme af_heart, Modell unter Apache License 2.0).
+Modell: https://huggingface.co/hexgrad/Kokoro-82M
