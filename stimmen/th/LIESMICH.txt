@@ -1,0 +1,4 @@
+Sprachaufnahmen der Lern-App.
+Diese Aufnahmen sind maschinell erzeugt (synthetische Stimme), kein Mensch hat sie gesprochen.
+Erzeugt am 23.12.2026 mit VoxCPM2 von OpenBMB (Apache-2.0).
+Modell: https://huggingface.co/openbmb/VoxCPM2
