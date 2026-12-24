@@ -1154,6 +1154,11 @@ details.lgd .legend{width:100%}
 .vt-scaf.s{font-size:18px}
 .lang-en .sum .btns{flex-wrap:wrap}
 .lang-en .sum .btns > button{flex:1 1 40%}
+.vt-scaf .nw{white-space:nowrap;margin:0 .3em}
+.typebox textarea{display:block;width:100%;font:inherit;font-size:20px;line-height:1.4;padding:14px 16px;border-radius:var(--r-sm);border:2px solid var(--line);background:var(--surface);color:var(--ink);box-shadow:var(--shadow);outline:none;resize:none}
+.typebox textarea:focus{border-color:var(--accent)}
+.typebox.ok textarea{border-color:var(--ok);background:var(--ok-soft)}
+.typebox.bad textarea{border-color:var(--bad);background:var(--bad-soft)}
 .vt-miss{width:100%;max-width:520px;text-align:left;margin:6px auto 0;display:flex;flex-direction:column;gap:10px}
 .vt-mrow{display:flex;align-items:center;gap:12px}
 .vt-mrow > span{display:flex;flex-direction:column}
@@ -1384,13 +1389,13 @@ function dailyWordQueue(){
 function exIndex(item, sent){ return (sent === undefined ? P(item.id).s : sent) % item.exs.length; }
 /* Endung einer Antwort: falsche Antworten bekommen möglichst die gleiche, sonst verrät die Grammatik die Lösung */
 function exForm(a){ const m = /\s/.test(a) ? null : a.toLowerCase().match(/(ing|ed|[^su]s)$/); return m ? m[1].slice(-3).replace(/^[^su]s$/, "s") : ""; }
-function gapExercise(item, sent){
+function gapExercise(item, sent, n){
   const exi = exIndex(item, sent), x = item.exs[exi], saying = item.cat === "e_s", term = saying ? item.es : x.ans, form = exForm(term);
   const fit = a => /^[A-Z]/.test(term) ? a.charAt(0).toUpperCase() + a.slice(1) : a.charAt(0).toLowerCase() + a.slice(1);
   const others = shuffle(WORD_ITEMS.filter(o => o.cat === item.cat && o.id !== item.id));
   const same = [], any = [];
   others.forEach(o => { if (saying){ same.push(o.es); return; } const hit = shuffle(o.answers).find(a => exForm(a) === form); if (hit) same.push(fit(hit)); else any.push(fit(o.answers[0])); });
-  const o = shuffle([term].concat(same.concat(any).slice(0, 3)).map((text, id) => ({ id, text })));
+  const o = shuffle([term].concat(same.concat(any).slice(0, n || 3)).map((text, id) => ({ id, text })));
   return { opts: o, correct: o.findIndex(y => y.id === 0), gap: x.gap, ans: x.ans, exi, full: x.en, help: item.de, explain: item.es + " = " + item.de };
 }
 /* Ein Beispielsatz: Antippen zeigt die Übersetzung */
@@ -1400,7 +1405,7 @@ function useHtml(it){ return `<div class="lx-use"><p><b>Im Satz:</b> ${esc(it.us
 function wordHelpHtml(it){ return it && it.exs ? `<div class="lx-help">${useHtml(it)}<div class="lx-tip">Tippe auf einen Satz für die Übersetzung.</div>${it.exs.map(x => sentHtml(x)).join("")}</div>` : ""; }
 /* 📝 Vokabeltest (Svens Wahl 24.12.2026): nur bisherige Wörter, vier Übungsarten einzeln oder gemischt, Länge wählbar */
 const VT_SIZES = [10, 25, 50];
-const VT_KINDS = [["mix", "🎲", "Gemischt", "Alle Übungsarten durcheinander"], ["mean", "👆", "Bedeutung antippen", "Englisches Wort lesen, Bedeutung wählen"], ["write", "✍️", "Englisch schreiben", "Deutsch lesen, das englische Wort schreiben"],
+const VT_KINDS = [["match", "🎯", "Multiple Choice Match", "5 Antworten zum Anklicken, dazwischen ganze Sätze schreiben"], ["mix", "🎲", "Gemischt", "Alle vier Übungsarten von unten"], ["mean", "👆", "Bedeutung antippen", "Englisches Wort lesen, Bedeutung wählen"], ["write", "✍️", "Englisch schreiben", "Deutsch lesen, das englische Wort schreiben"],
   ["gap", "🧩", "Lücke im Satz", "Das passende Wort für den Satz antippen"], ["dict", "🎧", "Hören und schreiben", "Das Wort anhören und aufschreiben"]];
 function vtDictOk(){ return SETTINGS.audio && voiceOK(); }
 function vtSetup(){   // letzte Auswahl; n = 0 heißt: alle Wörter
@@ -1416,8 +1421,48 @@ function vtEntry(item, kind, sent){
   return e;
 }
 /* Bei weniger als 10 Wörtern lohnt sich der Test trotzdem: gemischt kommen die Wörter in mehreren Übungsarten, bei „Lücke“ mit mehreren Sätzen, höchstens 12 Aufgaben */
+/* 🎯 Multiple Choice Match (Svens Wunsch 24.12.2026): erst einzelne Wörter mit 5 Antworten, dann Sätze aus Bausteinen; rund 20 % sind ganze Sätze zum Selbstschreiben, dazwischen verteilt */
+function matchQueue(words){
+  const total = Math.max(10, words.length), nWrite = Math.round(total * .2), nBuild = Math.round(total * .2), used = new Set();
+  const len = x => x.en.split(/\s+/).length;
+  const sentence = (item, max) => { const all = shuffle(item.exs.map((x, i) => i)), free = all.filter(i => !used.has(item.id + i)), ok = free.filter(i => len(item.exs[i]) <= max);
+    const i = ok.length ? ok[0] : (free.length ? free : all).sort((a, b) => len(item.exs[a]) - len(item.exs[b]))[0]; used.add(item.id + i); return i; };
+  const seq = []; while (seq.length < total) seq.push(...shuffle(words));   // bei wenigen Wörtern mehrere Runden
+  const write = seq.splice(0, nWrite).map(item => ({ item, test: true, forceType: "type", sx: sentence(item, 9) }));
+  const build = seq.splice(0, nBuild).map(item => ({ item, test: true, forceType: "build_s", sx: sentence(item, 11) }));
+  const types = shuffle(["mc_t2n", "mc_n2t", "gapw"]), seen = {};
+  const tap = seq.slice(0, total - nWrite - nBuild).map((item, i) => { const k = seen[item.id] = seen[item.id] === undefined ? i % 3 : seen[item.id] + 1;
+    const e = { item, test: true, wrong: 4, forceType: types[k % 3] }; if (e.forceType === "gapw") e.sent = sentence(item, 99); return e; });
+  const out = tap.concat(build), step = out.length / nWrite;
+  write.forEach((e, i) => out.splice(Math.round((i + 1) * step) + i, 0, e));
+  return out;
+}
+function sxTokens(s){ return s.split(/\s+/).map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean); }
+/* Ganze Sätze: Kurzformen (I'm = I am), Satzzeichen und Großschreibung sind egal, bis zu zwei kleine Tippfehler oder ein vergessener Artikel sind okay */
+const SX_SHORT = { im: "i am", ive: "i have", id: "i would", youre: "you are", theyre: "they are", dont: "do not", doesnt: "does not", didnt: "did not", isnt: "is not", arent: "are not", wasnt: "was not", wont: "will not", cant: "can not", cannot: "can not", couldnt: "could not", wouldnt: "would not", shouldnt: "should not", havent: "have not", hasnt: "has not", its: "it is", thats: "that is", whats: "what is", theres: "there is", shes: "she is", hes: "he is", lets: "let us" };
+function sxWords(raw){
+  const w = stripAcc(normT(raw.replace(/(\d),(?=\d)/g, "$1"))).replace(/[-\u2010-\u2015/]/g, " ").replace(/\b(i|you|we|they|it|he|she|that)'ll\b/g, "$1 will").replace(/\b(we|they|you)'(ve|re|d)\b/g, (m, a, b) => a + ({ ve: " have", re: " are", d: " would" })[b]).replace(/[^\p{L}\p{N}\s]/gu, "");
+  return w.split(/\s+/).filter(Boolean).flatMap(x => (Object.prototype.hasOwnProperty.call(SX_SHORT, x) ? SX_SHORT[x] : x).split(" "));
+}
+function sxCheck(sol, input){
+  const A = []; sol.split(/\s+/).forEach((w, i) => sxWords(w).forEach(t => A.push({ t, i }))); const B = sxWords(input);
+  const m = (a, b) => a === b ? 1 : a.length >= 5 && dl(a, b) === 1 ? .9 : 0;
+  const D = Array.from({ length: A.length + 1 }, () => new Array(B.length + 1).fill(0));
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--){ const x = m(A[i].t, B[j]); D[i][j] = Math.max(D[i + 1][j], D[i][j + 1], x ? x + D[i + 1][j + 1] : 0); }
+  let i = 0, j = 0, near = 0; const marks = new Set(), miss = [];
+  while (i < A.length || j < B.length){
+    const x = i < A.length && j < B.length ? m(A[i].t, B[j]) : 0;
+    if (x && Math.abs(D[i][j] - x - D[i + 1][j + 1]) < 1e-9){ if (x < 1){ near++; marks.add(A[i].i); } i++; j++; }
+    else if (j >= B.length || (i < A.length && D[i + 1][j] >= D[i][j + 1])){ miss.push(A[i].t); marks.add(A[i].i); i++; }
+    else { miss.push(B[j]); j++; }
+  }
+  if (!near && !miss.length) return { res: "exact", sol };
+  const small = near <= 2 && miss.length <= 1 && miss.every(w => /^(a|an|the)$/.test(w));
+  return { res: small ? "typo" : "wrong", sol, marks: [...marks] };
+}
 function vtQueue(){
   const { k, n, count } = vtSetup(), words = shuffle(openWords()).slice(0, n || count), few = count < 10;
+  if (k === "match") return vtOnce(matchQueue(words));
   const kinds = k === "mix" ? shuffle(["mean", "write", "gap"].concat(vtDictOk() ? ["dict"] : [])) : [k];
   let out = [];
   if (few && k === "mix") kinds.forEach((x, r) => words.forEach((w, i) => out.push(vtEntry(w, kinds[(i + r) % kinds.length]))));
@@ -1425,11 +1470,11 @@ function vtQueue(){
   else out = words.map((w, i) => vtEntry(w, kinds[i % kinds.length]));
   return vtOnce(few && out.length > 12 ? out.slice(0, 12) : out);
 }
-/* Jedes Wort zählt pro Test höchstens einmal für den Lernstand. Noch nie geübte Wörter zählen gar nicht, damit „Heute üben“ sie weiter zuerst vorstellt. */
-function vtOnce(q){ const seen = new Set(); q.forEach(e => { e.retry = seen.has(e.item.id) || P(e.item.id).s === 0; seen.add(e.item.id); }); return q; }
+/* Jedes Wort zählt pro Test höchstens einmal für den Lernstand, ganze Sätze zählen nur fürs Testergebnis. Noch nie geübte Wörter zählen gar nicht, damit „Heute üben“ sie weiter zuerst vorstellt. */
+function vtOnce(q){ const seen = new Set(); q.forEach(e => { e.retry = e.sx !== undefined || seen.has(e.item.id) || P(e.item.id).s === 0; if (e.sx === undefined) seen.add(e.item.id); }); return q; }
 function vtCard(){
   const n = openWords().length;
-  return `<button class="card vt-card" data-act="nav" data-to="vtest"><span class="vt-em">📝</span><span class="vt-t"><b>Vokabeltest</b><span>${n === 1 ? "1 Wort" : n + " Wörter"} · auch zum Schreiben</span></span><i aria-hidden="true">›</i></button>`;
+  return `<button class="card vt-card" data-act="nav" data-to="vtest"><span class="vt-em">📝</span><span class="vt-t"><b>Vokabeltest</b><span>${n === 1 ? "1 Wort" : n + " Wörter"} · mit Multiple Choice Match</span></span><i aria-hidden="true">›</i></button>`;
 }
 function vVtest(){
   const s = vtSetup(), max = VT_SIZES.filter(x => x < s.count);
@@ -1861,7 +1906,7 @@ const CLOZE = LX ? LX.CLOZE : [{"id":"by001","text":"Ja ___ doma.","answers":["s
 {"id":"cm003","text":"V meste idem ___.","answers":["električkou"],"de":"In der Stadt fahre ich mit der Straßenbahn.","explain":"Wörter auf -a → -ou: električka → električkou","topic":"s","level":2,"cat":"g_cim","hint":"(električka)","opts":["električkou","električka","električku","električky"],"es":"V meste idem električkou.","pron":"WMES-tje I-djem E-lek-tritsch-kou."}];
 const LERNWEG = LX ? LX.LERNWEG : {"units":[{"id":"rodina","emoji":"👋","name":"Hallo & Familie","short":"Dobrý deň! · som, si, je","start":"ahoj01","words":["w_pozdravy","w_rodina","w_slova"],"sents":["s_ahoj","s_rodina"],"grammar":["g_aussprache","g_byt"],"verbs":["byt","mat","volat_sa","hovorit","rozumiet","vediet","poznat","ucit_sa"]},{"id":"dom","emoji":"🏠","name":"Zimmer im Haus","short":"Kde je …? · v kuchyni","start":"dom01","words":["w_dom","w_nabytok"],"sents":["s_dom"],"grammar":["g_kde"],"verbs":["byvat","spat","sediet","hladat","vidiet","mysliet"]},{"id":"jedlo","emoji":"🍲","name":"Küche & Essen","short":"Chcem kávu · Je to chutné","start":"jedl01","words":["w_kuchyna","w_jedlo","w_napoje"],"sents":["s_jedlo"],"grammar":["g_chcem"],"verbs":["jest","pit","varit","chciet"]},{"id":"pomoc","emoji":"🧹","name":"Helfen im Haushalt","short":"Môžem pomôcť? · Mám …?","start":"pomo01","words":["w_domacnost"],"sents":["s_pomoc"],"grammar":["g_moct"],"verbs":["pomahat","robit","umyvat","upratovat","moct","musiet"]},{"id":"kupelna","emoji":"🛁","name":"Badezimmer","short":"Je kúpeľňa voľná? · ne-","start":"kupe01","words":["w_kupelna"],"sents":["s_kupelna"],"grammar":["g_nie"],"verbs":["sprchovat_sa","cistit"]},{"id":"zahrada","emoji":"🔥","name":"Garten, Holz & Kamin","short":"Idem do záhrady · drevo","start":"zahr01","words":["w_zahrada","w_kozub"],"sents":["s_zahrada"],"grammar":["g_kam"],"verbs":["nosit","kurit","pracovat","polievat","pocut"]},{"id":"nakup","emoji":"🛒","name":"Einkaufen","short":"Koľko to stojí? · Zahlen","start":"naku01","words":["w_nakup","w_cisla"],"sents":["s_nakup"],"grammar":["g_cisla"],"verbs":["kupovat","potrebovat","brat"]},{"id":"restauracia","emoji":"🍽️","name":"Restaurant","short":"Dám si … · Účet, prosím","start":"rest01","words":["w_restauracia"],"sents":["s_restauracia"],"grammar":["g_prosim"],"verbs":["platit","objednavat","odporucat"]},{"id":"doprava","emoji":"🚌","name":"Verkehrsmittel","short":"autom, vlakom · Kde je zastávka?","start":"dopr01","words":["w_doprava"],"sents":["s_doprava"],"grammar":["g_cim"],"verbs":["ist","cestovat","cakat","soferovat"]}],"doneAt":90,"pastTenses":[]};
 const STAND = "24.12.2026";
-const BUILD = "f4e919196e";
+const BUILD = "d0fae7abcf";
 const LOGO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwMDAgQDAwMEBAQFBgoGBgUFBgwICQcKDgwPDg4MDQ0PERYTDxAVEQ0NExoTFRcYGRkZDxIbHRsYHRYYGRj/2wBDAQQEBAYFBgsGBgsYEA0QGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBj/wAARCAEAAQADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD5aHSjHNO24pStfttj8/uMxzS0uBS4osFxuKMHHNO70YNFhXG4oxTsGjFFguNoAp4Wl28UWC4wClwadt5pdposJyGgdzS45p4U4o207E8w3FG2n7SDQVosHMMxRinhO9LsosLmIiKCOOKk2Gk2nNHKPmI+R3pMZqQrRiiw7kRHNJj2qXApCvHFKw+YYRxSU/afSkx7UWHcbikI+an4o2+1FguNIpCKfjtRinYLje1NPAqTFNI4oaC5NtpNpqTFGPetLGdyLbS4qTbSbaVguM20Y5qTaaNtFhcwwLRtqQLS7fanyhzEeKcBmnhM9qUL7UcpLkMCd6XFSbDShKfKS5EePalC81MF4o25NHKLmIgtaaaTHJEriZvmAPQVT2Vvacu/Toz6ZX9auEE3qZTqNK6M5tIijiZ3mchQT0FZezjNdNqA8vTZSOpAX8zXPlOKc4JPQKc21dkW3imFasbc9qTYM1HKaKRX28UbRUxXnpSbKXKUpEBWm4qYrzSFaXKUpEWKQrUpXikwcUWGpEW2lxT9tG2iw7jMUFaft5oK80coXIttIwqbbSbaXKPmJSmKXZxUpXmjbiujkMOYi28UmypsUm2jkDmIippdlSbaULRyBzEe2l2nPSpAtO2+lHKTzEYTilCc1KEp6pVcpLkRbOKcE9Kl8sninqlLlIcxq2szxeakTsmcFlGcUzZzgjB966XREzYOAOkh/kKvtbRyH95Grf7wBq1SujB17OxxZT0rd0dCdPI9HP8AStNtMs2/5dox9BinxWkUCbIUCLnOB61UabTIlWUlYytXTGm49XFYXl12klrHOmyWMMuc4NRf2bZqf+PaPPuM03TbYRrcqscf5fPFOa2mWLzWidUzjcRgV2It40HyRIv0AFZ2sp/xLhn++P61DpWRpGvd2OZK00rVnyxQY8Cp5TZTKZQ5pNuKslDnpTdue1LkNFMr7c0mKsFaQrS5B85BijbUu2k2nPSjkHzEW3npSYyeBVgpTdvNPlDmItnFIU4qbHFIRxS5BqRNt5o21MVyaNldHKYcxDt4pdo9Kl2cUBMUWDmIto9KNnNTBKdso5RcxCqUoTnpUwTmniMGjlJcyFUqQJg1IIzT9h9KOUhzIttOC+lTKlP8vI9qOQzczU0ie2t9NbzpkQmQ8E89B2qd9Ys1PyJLIfpgfrWOsOad5PNaJOxi0m7mgdbzytpx7v8A/WrR0+U3toZjGEO4rgHNYHlcdK6XQYP+JUeP+Wjf0pqJE2ktCG+mNjZ+eIw53BcE461mjW8/ftB+D/8A1q2Nch/4lJ4/5aLXNGL2oaCDTWpppq9o3+sSRPwz/KoNVltbjTf3EqMQ4OAee/aqJh9qYY8DpSaZorJ3KeyjZVkoO4ppSp5DVTKhTmmFcdqtlPamFPWp5TRTKzJzTMVaMdN8v2o5S1Irbec4pNoqzsppTBo5SuYhx7UhWpilJt9qOUOYgK4FN28VZKU0pjtRYakWNhoK1Y280bOa0sY8xAEzRs5qfb7Uu3mnYXMQBPanhPaphHk1KseO1CiS5FYRZPSpBEfSrAjFOEZxxVcpDmQrEMU8RH0qdYqmWLpxT5TNzKoh5rr20mzmUM9shJA5Ubf5VgCEYziu7it/3S8fwihqxz1Jvoc//wAI5aN91pU/HP8AOm/8IwhPy3Lfin/166jyURcyMqf7xxUZudPjb5ruL8Dn+VK5nzs5s+F5AeLpcemw/wCNa2n6a1nZeQWD/MW3AY61oDUNMHBuCfoh/wAKu2wgvLfzrclkyVyRjkVLkO7e5g6hppvbPyQwQ7g2SM9KyD4Xk/5+l/74P+NdndCG0t/OnJVMgZxnmqJ1DTT/AMtyPqh/wppgpNbHNDwwo+/dH8E/+vTv+EctF+80r/jiui+06e5wt3Fn3OP504xo65jZWH+yc1Qc8jnF0izhO5LZMjuw3fzrk3j+Yn1r0h7fORjtXCGGqtdGlOXczmi4zTTH3q88dRlMDpUuJ0KRSMdN2VcKcdKjMdS4milcqlKaUzVox4FMKkGlYtSK2w5pClWMHGaNtKxVyttNBWrG0U0pRYOYslOeaTYan2UBeOlXYyuRBaUIPSpQhJ9akEQFOxLkQqhqQJU6pUix+1UkQ5EKRVKsWKmWP2qdIvUU7GbkVkiPpVmODPap0g9qtJCMDAp2MnMqrCM9K0Jb7UJ+DcMi/wB2MbRQsHtVmO2LDpUuxFyksDOdz5Y+rHNTLaZPStOG0J7VaS0CrufCgdzwKiU0ldjUW3ZGSLMkcLXYeG7InROn/LRv6VgyX+kQcSXsWfRPm/lWxpHjPw3Yad5E8l0z72b5ICRj868HGcR5bQXLPEQT7cyv+Z9TguB+IMYuehgKrj39nK33tWJ/EdljQycf8tF/rXGvanpiut1Xxp4avtNNvFLcqxdTl4CBgfTNYqXek3L4hvYc+jnb/OjBcR5bX92GIg325lf7rhjeB+IMHHnr4GrFLr7OVvvtYxJLX2qu1uVOVyp9RxXUPY7k3KAR6jkVSmsyO1e9Gaex8w4tOzMeO9v7Y/LOzj+7J8w/Wsx4TycVuy2+B0qnJCeeKtAjIaHHaoHi4yK1XhNV3h4pmikZhjOaQpxV0xHpiojH6iho0TKbIaYye1WylMMdTYpMqbaQpVkoKaVIPSlYtSK5Q4pCvFWNtNK0WHcsbaNh9KsGPnNKEyelWZ3IVTDCpdmTTxHmpBHzmglsYsZ9Kmjjz2qRIyx6VaSHnighshSL2qykXFSpCeKtxwg9qDKTII4Ce1W4rfJ5FWIocDpVyGHJHFS5GZXjtMmrLx29nb+dcyLGnq3f6etJf3sOlxjIEk7DKx+nufQVy1zc3N7P5tzIXbt6KPQDtXwHFPHOHyhvD0Fz1u3SP+Lz8lr3a0P2Tw78IcbxOo43Ft0cL0dven/gT6f3np2UtbaV14hbBTT4Qg/56SDJ/Adqxp7i4um3XMzyn/bOf0pdmBRs46V+J5rxBmGaSbxVVtdtor5LT9fM/rThzgrJOHIKOW4eMZfzPWb9ZPX5Ky7JEAUUhXtirOzjpTTHzXjH1fMV8HNOAqfyx6UmzmgOYW3u7m0bdbTyRd8KeD+HStm18RbwE1CEMP8AnrGMH8R/hWKyYNNK17WVcQ5hlck8LVaXZ6xfyenzVn5nyfEfBGScRwazHDqUn9taTX/by1+Tuu6Z17RQXEIltnWVD/EpqhNbY7Vi2d3cWNx5tu+D3U8hh6EV09pdW2qQs0YCTKMvEf5j1Fft3C3G+Hze1CsuSt26S/wv9Hr66n8leIXhLjuFr4zDN1cL/Nb3odlNLp05lo3uotpPFlgNVHiwelb01vgniqUkHPSvvUz8jMlo+KrPHz0rVkhqs0VMcWZpi9qYYzV9o/aomj9qDS5RKcdKjZDVxkwelMKUikyrspGj9qs7BSFR6UIdyyEz1p3l+lT+WM04R4qjO5AEx2qZY+OlSLFk1YSMDtQTcjiiHpVuNMdqWOGrUcWe1SQ2IkQParUcIp8cOBVuKEZFJszY2KHngVJfXUem2YcBWnfiNT/M+wq/HHHFA80p2oi7ifauVu5JL27a4k78Kv8AdHYV8HxxxO8owypUH++nt5LrL9F5+h+s+EvAUeJ8weIxi/2ajZy/vS6Q9OsvLTTmTM+TzZZmllcu7HJY96Ty6ueRx0pRCfSv55lKU25Sd2z+3abhTgoU0lFKyS0SS2SXYpeVSiPirvk4PSjyfapK9qUvK9qPKPcVoCDjmkMXtTsT7Uo+V7U3yst0q/5PGewpWgZGwyMpwDgjHXkUrB7UzmiwelRsntWkYc1C8JzTsXGoZ+zvTopZILhZoXKOpyGFWWi46VG0JqoTlTkpwdmtmugVYU61OVKqlKMlZp6pp7prqmdPazxanYecoCyLxInofb2NV5oMHGKydPuZLG9WZclejr/eWuouIVdBJGQysMhh3Ff0VwTxN/bGE5az/ew0l59pfPr5+TR/DvitwGuFsyU8Kv8AZqt3D+6+sG/K91feLW7TZgSx47VVeP2rXlhwKqvFz0r7hH5ZcyzFULRkdRWk8YB6VC0ftTKTM14/aoWjz7VpNF7VA8eKCrlIx4HFMKGrhjphjpjuXxFTxFntVoQ89KeIcUXMrlVYeelTxw8cirKRA9qnSHI6VLYNkMcJzVuOHJqSKGrsMQ44qGyGyKK3YjpVyK35HFWIYeOlXIICWHFZOZJj6y221jtF/i+d/oOg/P8AlWILfnpW5eR+ffSyY/iwPoOKhW29q/mTinM3mWZ1a9/dTtH0Wi+/f5n96+HeSQyHh/DYS1ptc8/8UtXf00j6JGYLcjtTxb+1agtfapRanH3a+fsfZOsZH2ak+zEHpW0LT2rf8L+BNe8YaqLHRLIylcebO/yxQj1du306nsKqMHJ2irs56+Op0KbqVZKMVu3ojh/I4wBWt4b8Ha/4u1Yad4e02W9m/jZeEiH953PCj6/rX0Xc/Dj4U/CTwDN4r+Ik8eoG3ALyXGdkkh6RQwg/Ox7A5J5JwOnjusftc+INWv4PCvwU+H8Fg1xJ5NsJoBNPIx6bII8Ip+pb3xX0+V8J4vHe+laK3fRfP/K5+XZ74tYLBXp4SDnLo3ovVLdr15T0aHwD8L/gj4fHin4pa1YX+pqhktrGQ5R3AyEihPzStnjcwwM5wOtfLrfFLxB8RviFc3vieaBpLgN9ljihSMQICSsIKgFgqnALZPHWvUfiT+z34ptPgJ4i+KfxG8RXes+OR5N08fm74rSDzAJI8jhiFb+HCLtwoPU/LVldS2Gow3cJxJC4cfga++y/hfAV8urUKLUpvTmttJK6t1tfr1Xkfkc+PM0pZ3h8yxc3aL1V/sPSSstFp0767nt32fnpUcltjtWjpdxZaxpUV/YyCSKQduqnupHYirD2me1fjlWlOlN05qzWjR/V+Hx1OvCNWlJSjJXTWzT2aOee29qia3OM4rektMDpVdrfA6VmdkaxiGIjtXQ6JKZrB7V+sXK/7p/+v/OqT2wz0q3pS+TqUZHRzsP4/wD18V9Nwfmby7NaVS/uyfK/SWn4Oz+R8L4nZJDO+HMRStedNe0j/igr6esbx+ZLNBycCqckPtW/Pb7W5FUpLcZr+mFI/g+5hvAe4qNofateS3PpVd4MDpV8wzJaLnpUEkJznFarRZ7VE0ftVJjuZTQ+oqJoq1Gi56VE0PNVcdzTEHzdKkFuM1d8nB6VIsOe1Ytk3KSwDjAqxHB7VaS37mpxEB2pORLZDFb55q5HAPSnJHzwK3dC8Patr+pLY6Pp895Oeqxrwo9WPRR7k1jVqxhFym7JBGMpyUYq7ZmxQVcjjKozAcqCaxvi/wCILX4V6nZeGoZ7XVfEeVn1CCNj5NlERlYyw5aVs57BQBwdwqPwp8QPDniqIW0U32PUGGDZ3BAY/wC43R/w59q8qvjozw061LVWbXnZHq4XLan1qlSrKycop+V2lqSi2JwSPrUq2ntXTWfh+/1LUEstPs5bm4f7sUa5J/wHvWh8T/Dlv8Jfgtd+J/EN1HJrt2RZ6Xp0LZVZnH33P8QRQzYHGQASc1/NuBy2vja0aNFXbdvI/t/OOKcFlNF1cTO1lst36L/OyOOS0Oc4qdLMntXnHgv4r3+o6rZ6JqehXGpXNw4hifTIi80jHoPKH3j/ALuPpX2v8P8A4VWulpDrHiOBJr/h4rVsFIPQt/ef9B79a9DG8OY3A1lSxEbX63un/X3ngU/EXK8ThXiaE22vs2tK/bt89UcN4D+Cl1rccOq+JDLY6e3zJbqNs049T/cU/mfbrXsWp32n+A/DEVh4c8LXuoTYItdK0mAFpG9XdiEQZxl3YfieK6mj2r0MJhqWHtZX/U/Ms6z7GZtK9aVo9IrZf5vzf5aHyx4l+APxV+N/i+LxB8VfEtj4a02DK2ehaWxvGtUPUbjhN57v82fQAAV6/wDDL4F/D34UySXXhrTZZdSlj8uTUr6TzpyvdVOAEB7hQM8ZzivSaK9ivmuIrU/Y83LD+VaL/g/O581TwVKE/aWvLu9WfJ/7YHxml0TST8KtAaSO81GASapcFCAtu3SFCepfHzEdF46tx8QV+sXi/wAJeAfiPaXPhfxTp+m6s9uiu8DMPPtd+drqynfETtOCCM4PWvkP4p/sa+ItC87V/htePr1gMudMuCFvIx6I3Cy/+Ot7GvrOHc2wdCksNNcku72b9enz+88LN8BiKs3Wj7y7LofPfhLxZd+F9TMioZ7OXia3zjd6MD2Yf/Wr2HRfGnhbX9kVvfC2uW/5d7oeW2fQHofwNeB3lleadfzWOoWk9pdQsUlgnjMckbDsykZB+tQV153wlgs2l7Z3jUf2l19V1/B+Z6/DHiBmeQQWHhadJP4ZdO9nuvxXkfUMtlg9KpyWmD0ry3wJ8R5dEZNK11pLjTScJKcs9v8A4r7du3pXtkUUF3ax3NtIk0Mqh0kjO5WB6EGvx7POH8TlNb2dVXi9pdH/AJPuv01P6N4W4zwefYf2tB2mvii91/muz/J6HOtae1MS38uVWA5BBroJLPb/AA1X+y9civDV4u6PrXWjUi4y2ZZuoAW3AdeaoSQe1b00X7teP4R/Ks94yWIHav6vw1bnpxk+qP8AOzEU1TqSgujaMloRtxiqrwjOMVv22m3uo3sdlp9pNdXMhwkMKF3b6AVqfEPwNqnwz+Hlh4t8TiNIbm+SzmggO9rUOjFXcjg8rggZxkcnpRVx1CjONOpNKUtl1ZpQwlavGU6cW0tzhWts81A9v7VrxmC5tUubWVJoZBuSSM5Vh6g1G8HtXYpHPe2jMR4D0qMwcdK15IBjioWg56VSY7mv9n5ziniAelaIg7Yra8PeEdW8S37W+mwL5cY3z3MrbIbdOpZ3PAGMn1rjq4iFKLnUdkuo6dOdSShTV2+hzCQ+1TeRntiuSk1vxX4z+Lc/hn4Nac+v2dqm3zZIVAuArYe4JYgRRFiAuT0wTycD6u+E/wAINW0aOPWfiJHpE2qIQ1vaWDPJDCf7zl/vOD0xwPft5GPz/DYOnzzevSPV/Lp8/wA9D18NkGLxE1GK06vov8/kYXw/+CD6rZxax4ree0t3w0VjH8ksi+rn+AH0HP0r2+003QvDmkxaVpiWmkxzN5MKptUvIQSMbvvvgE85PFecfGX9oPwf8I7F7GRxq3iR03QaTA4BTPRpm58tf/Hj2Hevgnxb8Y/iB40+Itn4z1fXJFv7CdbjT4rf5IbEqQQIk6DoMk5Ldya+Ojh8xz5urWly0+i6eVl19WfXQ+pZQlTpR5p9X1+/p6I+hfiP+xlrsljf+IvCnjK58RazLM1xNbapGkUlyWJLESg4Mmf7wAPqK+StS03UdE1i40vVrG4sb62fy5ra4jMckTDsVPINfVX7Ov7SviK8+LVx4f8AiVr0l9a6/MPstzPhUs7nosagYCRvwuBwG2+pNYH7Zmt22u/HrTvDOk2Ect5p1isc8kEIaeaWU7xGSo3NtTZgdi5r2MuxOOoYr6li7SVrqS00/wCH0OXGUcNVofWaGjvawui/tEQ/Cv4AaT4V8HuuseL7uFri/wBWuv3kVh5hJWFc8yOi7Rj7inPXkV5SdX+J3xu8Q6D4RlvL3xDfwvMLUSsSQZZPMkkkY8BRx83AVVAHYV3nw8/ZI+JnjFYr3XoovCmmPg79QUtcuP8AZgHI/wCBla+x/hL8FPB3wb0a5TRfNu9QuQDeare7fNdRyEGAAkYPO0d+STxXJicwy7LFJ4ZKVVtv5vz7a7L/AIJ008Pjcc08Q2oWt8l/W7KHwW+Avhf4RaHFOkUWo+Jpott5q7rzz1jhB+5H+rdT6D1klVUsxCgDJJ6AV88fFH9rrwN4Ju5tH8LQ/wDCVatHlXe3lCWkLejS87yPRAR7ivnK38efGL9pj4n2XgqbXpLHTLxy1xZacphtba3Xl5HAOZMDoHY5YqOM14UMnxuObxeKlyx3bl28l/wx6Msfh8NahRV3skv8z7w0bx74X8R+KLzQvDuorq89iub2eyHmQWzHojyj5d55+QEkYJIArpa57wR4J8O/DzwRZeFfDFkLWwtV4zy8rn70jt/E7Hkn8BgACvmH49ftZ3+j+Ibvwd8LprQvbZhu9cZRLtkHDJAD8p29C5yM5wOM152Gy+WOrulhFour/N9vT8zrrYqOGp89d6+X6H0l47+Jngj4a6N/aPi/XrexDAmG3+/POfSOMfM31xgdyK+Nvij+2L4v8TGbS/h/A/hnTGyv2xiHvZR6g8rF/wABy3+1Xznq+satr+sz6vrmpXeo3853S3N1KZJHPux7e3SqWK+6y3hjDYa063vy89vu/wAz5jGZ1Wre7T91fie0+Bfj/qXw0+Fep6X4XtXm8V63evdX+uagfN8pQoWMIpJMj43MWfgFujVd+DX7S/ivwD43nm8WahqPiHQ9Tn8y/juJTLNE5wPOiLHqBjKcBgAOCBXhNdx8K/hb4i+LHjuHw9ocTRwKQ99qDoTHZxZ5ZvVj0VerH2BI9HE4DBxpVJVoq0tZN/5+XSxy0MXiXOEab1Wy/r8T9EPEfw8+E/xv8MWOualptjrUE8QktNVs5DFMEPYSJhsD+62cHORmvCPFv7DWny75/A3jSe2bOVtNYiEq/TzY8Efipr6a8CeBtA+HXgSy8KeGrYxWVqCSzndJNIeWkc92Y8n8hgAU7W/H3gjw1cJb+IPF2iaZM7iNYrq9jjcsTgDaTmvzjDZli8PNwwc5OPRPXT01/A+urYOhVjzV4q/V7fifmV8SvhL42+FGswWHi3T440uVLW15av5sE+OoV8DDDupAOCDjFYOgeLNf8Mzb9H1GSFCcvA3zxv8AVDx+PWv1T8ZeDfDPxF8D3PhzxJZx32nXahlZSN0bY+WWN/4WGchh+oJFfm18ZPg14j+D3jE2GpBrvR7li2n6qibY51/ut2SQcZX8RkGvssqzejmtN4bFxXN2a0fyfXy+fp4WKwlfLaixOEm1bqnZr5o73wL8SrDxbcLpOqRRWGqtxGFP7q49lz0b/ZPXt6V69onw68TeInB0/TJFgP8Ay83H7uP8z1/AGvh1WeOQOjMrqcgg4II7ivoXT/2w/iXp/wAKF8MCO0uNaj/dR+ILj55VixxmMja0o/vnjHVSea+dzfgKE6yqYLSL3j280308t+3l95lPirjKOF9jikpTW0u680ra+f3nvPi+0+GHwj0dNR+JPiBr2/ZC9voun8SXGPRc7tv+0Sq103iXxH8F/DXw20XUPiLpWk+Hpr61jnj0qJTJdxbwDtHlAO23PLYxkGvzo1LW9X1nX5dc1fUbm/1KaQSyXdy5kkdgcgknr9OlOvL3WvE3iJ7u+ub7VtVvHy0kjNPNOx/Mt9BX1MslrVOR1a8rrezt8ktl66s/NoYyhT5lTorXur/ffV+mx9ga7+1H8Kvh/oz2fwi8PSazqcy8317G8MS+gdm/ePj+6Ao966X4X6drn7RX7LPiT/hYWtzTT6zqkn2KaKMKll5Ij8vy0HG0SBsjqRnJzzXn/wAEv2QrrVBbeKPivDLZ2eRJDoAJSaYdQbhhyi/7A+b1K9K+0NN03T9H0uDTNKsreysrdBHDb28YjjjUdAqjgCvmc2xeEw75MI3KpdNzbu9Ol/8ALQ93L8PWmr1kowtZRSstfI/Ly7/4TD4OfEC98KeILU7raT99asx8uVD92WJvRhyD36EZBx6DY+K/DWq2cdxb6vaxFxzDPIscin0IJ/8ArV9p/Ej4beAPiZp0Og+MLK3ku3Rms545BFdxYxuaJuuBkZGCvIyK+XNQ/YY8R/21Oul+OtJbTd37l7q2k87b6Mq/Ln3B59B0r6TLeLMPOmvrD5ZL1s/T/I8HMOGpud6Oq/rcwUWKeISwSJLGejxsGU/iKQ2+R0rzHXNO8Z/A74kXvhXVUV1hYP5XPkXkR+7NGeoyB16ggg9K9H8N+JdH8U2Zk0+XbOgzLaycSR/h3HuOPpX1tDFQrRU4u6Z8pisHUw8mpdD0e2sPDmj6VH4h8feILbw9ojcxtKc3F5jtBEMs/puAI+tedfFr9pix1zwJc/Dv4Y6FNofh+YbLm+nbbcXUf8S7RnaGx8xLFiOOATXz1qWqanrOpyajq+oXN9dyffuLmQyOfbJ7e3SvRfhD4d8MQ30nxH+IzmPwloky7bcDMmq3gG6O1iU/exwz9gMAkBs14OKoRb+sYluXL8MVtfpp1fm/uR9FgYqkvZUFZveT3t19F5L72fWn7Png7Q/gd+z9ceOfHNxBpV7qkaXt9Nc8G3gx+5gA6lsHdtHJZ8Y4FeSfEH9tTxNq0OpaV4D0WDRbWVjHb6ncOZLpY/7wTGxGPb7236814/8AGD40eKvjB4n+16s5s9Jt3JsdJhcmKAdNzf35COrH6AAV5sK4MJkUalR4rHrmqSd7dF5ef5HoYjNHCKoYXSK69WTXd3d399Ne31zNc3MzmSWeZy7yMeSzMeST6moh1or6Y+EH7NEM+jx/EL4z3SeH/C8SidLG7l+zyXK9QZWJHlRn+799v9nv7OLxtHB0+eq/RdX5JHnYfDVMTPlh8329Tg/gt8AvFvxc1VLyDfpXhyGTbcaxIvUjqkA/jf36L3OeD95HQvhh8JrK/wDG2rtZWN1Jg33iDU2El3cvtC8yH5ixAHyIBnsteDeOv2w/C3hbTV8M/B/w7Bdx2q+RDeXERgs4VHA8qJcM4+u0fWvlDxt8QvGfxF1sap4x1651KZM+Uj4SKAHtHGuFX8Bk9ya+ZqYHH5vUU6/7ul0XW3n/AMH7j2oYnC5fDlpe/Pv0/r0+8+ovEf7Yunaz42Fvpi6hpPhOxPnSvDGDf6wyn5YUz8tvGxwWYndtBGQTivFvix+0f4/+KTTac9z/AGJ4fckDSrFyBIv/AE2k4Mn04X/Zrx/FTWlndX9/DY2NtNc3U7iKGCFC7yOTgKqjkknsK9vDZLg8M1OMNVtf8/Xz+482tmWIrJxct+xDxjngD9K/RX9lr4P/APCufhp/b+s2vl+I9dRZp1cfNbQdY4fY87m9yB/DXh3gvwX8MvgBaW/i/wCM17BqnjLaJrHwpZ7bh7M9VeVc7fM92IVe248ji/in+1F8QviKZ9M0+4PhrQXyv2KwkPmzL6SzcM3uF2j2NebmXt82X1fC6U+sns/Jd157eZ2YP2WA/e19Z9F1Xr2Pb/2pP2iY9GsJ/hx4D1NH1OdCmqajbSA/ZEPWFGH/AC0YfeI+6OOp4+IQOOKAKcK9jLctpYCj7Kn833Z52Nxk8VU55fJdhOlFKeabXoHGavhyx0XUNfih8Q63/Y+mr8890sDTybR/DHGv3nPQZIA6k4FfRNv+1N4c+HXhCPwn8Ffh9HZWceS2oa5JuluJMYMsiRn5mPqX9AAAMV8w49KMVxYrAUsW17a7S6X09dN/mdVDFzoJ+z0b69T0Pxd8dPiv42d11zxpqIt2/wCXSxf7JCB6bY8Z/wCBE1522Wcu3LHkseSfqadilwK6KNCnRjy0opLyVjGpWnUd5ttnsfwf/aO8bfCqeHTZJG1zw2CA2l3UhzCO5gc5MZ/2eVPoOtfdPgf4k/Dn41+Epf7JmtNRjZB9s0fUIlMsOe0kTZBH+0Mqexr8szVzR9a1fw7rkGsaFqd1p2oW7borq1kMbofYjt6joe9eJmnD1DGP2lP3KnddfX/Pc9PA5vUoe5P3on3n8QP2Ofh34m8298JTz+FL9skRwDzrRj7xMcr/AMAYD2r5U+IP7O3xS+HXm3Oo6E2p6XHk/wBpaVm4iA9XUDen/Alx71798Hv2yLS9MGgfFiOOzuDhI9dt48RSH/pvGPuH/aX5fULX1lb6hYXlhDfWl7bz2s4UxXEUqskgb7pVgcHPGMda+b/tPM8omqWJXNHz1v6S/wA/uPZeCwWPjz0tH5fqj8ee2eo9q9m+Fn7Ql18LYUh034deEbhtu2S+WGSG8lHfdNub8sAe1fZXxP8A2cfhx8R9Ou5k0i30TXpFJj1awjEbB+xkQYWQHvkZ9CK/Pv4h/DjxT8MPGEnh3xVY+TNgvBcR5aG6jzjfG3ceo6g8ECvpMHmWDzmDpTWv8rf5W3PHxGDxGXS9pB6dz9Ffg18bfDXxi8NSXOnr/Z+s2o/03SZZA7xAnAdTgb4z/exweCAesvxk+Mvhz4PeEF1HVM3eqXQZdP0yNsPcMMZJP8KDI3N74GSQK/NDwx4o17wZ4qtPEfhrUptP1K0fdHNH+qsOjKRwVPBFdj8Zvi5qHxh8W6Zrl9YLYfY9OjtDbRvuTzMlpHXuAzEYB5AAHOK8qXCcFjE1/CerXVeXo/67nbHPW8O7/wAT+tTC8ZfEnxj46+ILeMtb1icaoGzbNbO0S2ag5VIcHKKPY5J5JJNe1/DP9sfxn4ZMOm+PLY+KNNXC/awRHexj13fdl/4Fg/7VfNIoIr6fEZbhsRTVKpBcq28vTseLSxtelN1Iyd3+J9+fECx+G37VfwvMvgXW7N/FemoZrKOf9zcxn+KCZDz5bcDcMgNgg9c/CdzBrXhbxLNaXMd3perWEzRSRtmOWGRTgg/5wfcVXsL++0vUodR0y9uLK8gbfFcW0hjkjPqrKQRXSeMfiBq3j2G1uvFMFtea3bKIv7ZRBHPcxAYCThRtkK/wvgNjIJYYxzZfgKmAfsoS5qfS+8f819xvi8VTxa55q0/wf/BOTq5eapfX9nZ2dzcM1tZRmK2gHCRAnc2B0yxOSepPXoKqYpO9eu4p6s89NrRCYq5pmmahrOqw6bpdpLdXUxwkUY5PqSTwAOpJIAHJIFVeKek00cUkccroko2yKrEBx1wfUexpSTtoCtfU9h8Na58OPg2V1QW1n4+8cp80IDZ0nSn9Q/W5lH95fkB+63G48R48+J3jf4l6x/aHjDXZ77axMNqPkt4P9yMfKPryT3JrkcUoFctLB04z9rL3p93+nZenzub1MTKUfZx0j2X69wx60uBRRXZY5gxXUeHfHN/4MsXfwlCun6zOjRy62cPcxIeCluTxCCOrj5z03KOK5ekI5qKlKNRcsldF06koO8XqPnmnurqS5uZpJppWLySyMWZ2PUsTyT7mmAUuKQVSVib3FxxRRRVCsGKCKKPegAxRSZpaACijNGaACmmlo4pMYneun0n4heLtG8B6p4Ks9XlOgakoE2ny/PGjB1cSR5/1bhlByuM9wa5ijBrOpSjUVpq5cJyg7xdj3L4b/tU/EzwGIbDUbseJ9Ijwv2XU3JmRfRJ+WH0bcPavpqx+I/wM/aY8If8ACIa64s9Sl5isNQZYbqGXGN9tJ91mH+yeRwy44r886OQQQcEHI9q8fGZBh68va0vcmusf8v6Z6GHzWtSXJP3o9meo/GX4GeKfhBr5F4j6hoM8m2z1eNMI/cJIP+WcmO3Q9VJ5A8ur2LwX+0Z4z8P6BJ4V8WQ2/jbwrPH5M2la0S7BPRJjlhjtu3AdsVyXi/RfBl0j+Ifh5qkx05vmn0TUyFvdPJ7A5xPFno6ncP4gOp6sJVxFP91ild9JLZ+vZ/h2fQxr06U/foPTs916d1+JxYFGKWkzXp2OISilFB6UmgAHijOTTRxRmmA44pAcUmRRxmlcdhc80A03NKCKEFhaXJpuaCe1FxWHZpM03NANFx2JM0UzNLu4piF6UZpu6jNIdh2c0E4ptKWzTEGeaXNMB5oJouOw8nimg0maKVwsOJpM0maKAsLS5ppNAPFFwsOyKM02gnii4WHZ7UdaaKM0BYdSHIakJo3U7hYdmmk0meaQnik2Ow7rR0pBRSAMUYOKMUuaAEIo6CgmkoAWnYpOMUZoAMYNIOtGaKAFwaXjFJmlGDxQITjNFByDSDrQMWm1J2pnegAFBozS0AJSc0pFJSAXBooozQApFIBRk0UwHD0pKQ9KBQAvWkxS0dqAE6mjFKKKAEwaQ0vOaQ0AKKKXHy0lABmkPWloFK4CUU7HFGKAEzijNGO1GPSmAlKKMUY5oAM0A4paaaQDiaQGkpaLgKTxTc07Ham9KAFFL3pB1paYCGkoopAFLnikpcUAJSjpRjFJTAd05opDml+lACGjPpQaKADPFA5pcZoA4oASkpSPSkxQCP/Z";
 
 
@@ -1941,10 +1986,10 @@ function dueItems(){ const t = today(); return ITEMS.filter(i => !isHard(i) && i
 function mastery(items){ if (!items.length) return 0; let s = 0; items.forEach(i => s += P(i.id).b); return Math.round(s / (5 * items.length) * 100); }
 
 /* ================= ⏱️ LERNZEIT (Svens Wahl 05.12.2026) =================
-   Tagesziel: mindestens 15 Minuten, mehr zählt auch. Es zählt nur aktives Üben: Die Uhr läuft nur,
+   Tagesziel: mindestens 10 Minuten (Svens Wahl 24.12.2026, vorher 15), mehr zählt auch. Es zählt nur aktives Üben: Die Uhr läuft nur,
    solange eine Übung offen ist, und pausiert nach 60 Sekunden ohne Eingabe oder wenn die App im Hintergrund ist.
    Woche: geschafft, wenn an mindestens 5 von 7 Tagen (Mo–So) das Tagesziel erreicht ist. */
-const GOAL_MIN = 15, WEEK_GOAL = 5, IDLE_MS = 60000;
+const GOAL_MIN = 10, WEEK_GOAL = 5, IDLE_MS = 60000;
 const PRACTICE_VIEWS = new Set(["session", "flash"]);
 const TIMER = { lastInput: 0, unsaved: 0 };
 function timeMap(){ if (!STATS.time || typeof STATS.time !== "object") STATS.time = {}; return STATS.time; }
@@ -2447,22 +2492,23 @@ function sentDistractors(item, field){
   for (const o of topPick(scored.filter(x => !used.has(x.o.id)), 3)){ if (out.length >= 3) break; if (!out.some(x => normT(x[field]) === normT(o[field]))){ out.push(o); used.add(o.id); } }
   return out.slice(0, 3);
 }
-function wordDistractors(item, field){
+function wordDistractors(item, field, n){
   const pool = WORD_ITEMS.filter(o => !badOpt(item, o, field));
   const ie = stripAcc(item.es.toLowerCase());
   const scored = pool.map(o => { const oe = stripAcc(o.es.toLowerCase()); let s = (o.cat === item.cat ? 3 : 0) + Math.random();
     if (field === "es"){ const d = dl(oe, ie); if (d <= 2) s += 3 - d; if (Math.abs(oe.length - ie.length) <= 1) s += 1; if (oe.slice(-1) === ie.slice(-1)) s += .5; }
     return { o, s }; });
-  return topPick(scored, 3);
+  return topPick(scored, n || 3);
 }
-function mcOptions(item, field){
+function mcOptions(item, field, n){
+  n = n || 3;
   let ds = [];
   if (item.kind === "v") ds = verbDistractors(item, field);
   else if (item.kind === "s") ds = sentDistractors(item, field);
-  else if (item.kind === "w") ds = wordDistractors(item, field);
+  else if (item.kind === "w") ds = wordDistractors(item, field, n);
   const seen = new Set([normT(item[field])].concat(ds.map(o => normT(o[field]))));
-  if (ds.length < 3) for (const o of shuffle(distractorPool(item))){ if (ds.length >= 3) break; if (!badOpt(item, o, field) && !seen.has(normT(o[field]))){ seen.add(normT(o[field])); ds.push(o); } }
-  const opts = shuffle([item].concat(ds.slice(0, 3))).map(o => ({ id: o.id, text: o[field] }));
+  if (ds.length < n) for (const o of shuffle(distractorPool(item))){ if (ds.length >= n) break; if (!badOpt(item, o, field) && !seen.has(normT(o[field]))){ seen.add(normT(o[field])); ds.push(o); } }
+  const opts = shuffle([item].concat(ds.slice(0, n))).map(o => ({ id: o.id, text: o[field] }));
   return { opts, correct: opts.findIndex(o => o.id === item.id) };
 }
 
@@ -2507,11 +2553,18 @@ function makeExercise(entry, lastType){
   if (entry.forceType === "intro") return { type: "intro", item, intro: true, isNew: true, answered: true, ok: true };
   let type = entry.test ? entry.forceType : noTypeSwap(entry.forceType || chooseType(item, lastType), item, lastType);
   const ex = { type, item, retry: !!entry.retry, focus: !!entry.focus, isNew: P(item.id).s === 0, answered: false, ok: null };
-  if (type === "mc_t2n" || type === "listen"){ Object.assign(ex, mcOptions(item, "de")); }
-  else if (type === "mc_n2t"){ Object.assign(ex, mcOptions(item, "es")); }
+  if (entry.sx !== undefined){   // ganzer Beispielsatz: aus Bausteinen legen oder selbst schreiben
+    const x = item.exs[entry.sx]; Object.assign(ex, { sx: x, full: x.en, test: true });
+    if (type === "type"){ ex.typed = ""; ex.result = null; return ex; }
+    const own = sxTokens(x.en), low = new Set(own.map(t => t.toLowerCase()));
+    const extra = shuffle(openWords().concat(shuffle(WORD_ITEMS).slice(0, 6)).filter(o => o.id !== item.id && o.single && !low.has(o.es.toLowerCase())).map(o => o.es)).slice(0, 2);
+    ex.target = own; ex.bank = shuffle(own.concat(extra)).map(t => ({ t, used: false })); ex.placed = []; return ex;
+  }
+  if (type === "mc_t2n" || type === "listen"){ Object.assign(ex, mcOptions(item, "de", entry.wrong)); }
+  else if (type === "mc_n2t"){ Object.assign(ex, mcOptions(item, "es", entry.wrong)); }
   else if (type === "type" || type === "cloze" || type === "pastgap"){ ex.typed = ""; ex.result = null; if (entry.dict) ex.dict = true; if (entry.test) ex.test = true; }
   else if (type === "speak"){ if (!SR){ ex.type = type = "type"; } ex.typed = ""; ex.result = null; ex.heard = ""; ex.listening = false; ex.note = ""; }
-  if (type === "gapw"){ Object.assign(ex, gapExercise(item, entry.sent)); ex.type = "cloze_mc"; return ex; }
+  if (type === "gapw"){ Object.assign(ex, gapExercise(item, entry.sent, entry.wrong)); ex.type = "cloze_mc"; return ex; }
   if (type === "cloze_mc" && !(item.opts && item.opts.length)) ex.type = type = "cloze";
   if (type === "cloze_mc"){ const o = shuffle(item.opts.map((t, i) => ({ id: i, text: t }))); Object.assign(ex, { opts: o, correct: o.findIndex(x => x.id === 0) }); }
   if (type === "pastgap" || type === "pastgap_mc"){
@@ -2810,7 +2863,7 @@ function targetVerb(it, ex){
   return null;
 }
 function errWhy(ex, it){
-  if (!ex || !it || ex.ok || ex.type === "pairs") return "";
+  if (!ex || !it || ex.ok || ex.type === "pairs" || ex.sx) return "";
   // angetippt: was bedeutet die gewählte Antwort?
   if (ex.opts && ex.chosen != null && ex.chosen !== ex.correct){
     const o = ex.opts[ex.chosen], oi = o && BY_ID[o.id];
@@ -2955,7 +3008,7 @@ function weekCardHtml(){
   if (clock().getDay() !== 1 || STATS.weekSeen === today()) return "";
   const w = weekSummary(); if (w.c + w.x === 0) return "";
   const nNew = w.n.w, nOther = w.n.v + w.n.s + w.n.g;
-  const tip = w.worst ? AREA_TIP[w.worst.k] : w.c >= 100 ? "Starke Woche! Bleib dran – 15 Minuten am Tag reichen." : "Versuch diese Woche, an 5 Tagen deine 15 Minuten zu schaffen.";
+  const tip = w.worst ? AREA_TIP[w.worst.k] : w.c >= 100 ? `Starke Woche! Bleib dran – ${GOAL_MIN} Minuten am Tag reichen.` : `Versuch diese Woche, an ${WEEK_GOAL} Tagen deine ${GOAL_MIN} Minuten zu schaffen.`;
   return `<div class="card weekcard"><button class="iconbtn sm wk-x" data-act="weekClose" aria-label="Schließen">✕</button>
     <div class="wk-h">📅 Deine Woche</div>
     <div class="wk-row"><span><b>${nNew}</b> neue Wörter${nOther ? ` · <b>${nOther}</b> weitere neue Aufgaben` : ""}</span><span><b>${w.c}</b> richtige Antworten</span></div>
@@ -3294,11 +3347,15 @@ function vSession(){
     left = `<div class="q-kick">Wie heißt das auf ${LC.name}?</div>${badge}<div class="q-main de ${deSize}">${esc(it.de)}</div>` + (ex.answered ? revealHtml + tipHtml : `<div class="q-hidden">${spk("", "lg", "off")}<span>Lösung und Aussprache<br>erscheinen nach deiner Antwort</span></div>`);
   } else if (ex.type === "listen"){
     left = `<div class="q-kick">Hör genau hin – was bedeutet das?</div>` + (ex.answered ? revealHtml + tipHtml : `${spk(it.say, "xl")}<button class="slow" data-act="say" data-text="${esc(it.say)}" data-slow="1">🐢 langsamer abspielen</button>${nsCard("ex:" + S.idx, "nsSkip")}`);
-  } else if (ex.type === "build_s" || ex.type === "build_w"){
+  } else if (!ex.sx && (ex.type === "build_s" || ex.type === "build_w")){
     left = `<div class="q-kick">${ex.type === "build_s" ? `Bilde den Satz auf ${LC.name}` : `Bilde das ${LC.adj}e Wort`}</div>${badge}<div class="q-main de ${ex.type === "build_s" ? (it.de.length > 40 ? "s" : "m") : deSize}">${esc(it.de)}</div>` + (ex.answered ? revealHtml + tipHtml : `<div class="q-sub">Tippe die Kacheln in der richtigen Reihenfolge an.</div>`);
   } else if (ex.type === "speak"){
     left = `<div class="q-kick">🎙️ Sprich den Satz</div>${badge}<div class="q-main es-say ${it.es.length > 40 ? "s" : "m"}">${esc(it.es)}</div><div class="q-pron s">${esc(it.pron)}</div><div style="display:flex;gap:12px;align-items:center;justify-content:center">${spk(it.say, "md")}<button class="slow" data-act="say" data-text="${esc(it.say)}" data-slow="1">🐢 langsam</button></div><div class="q-sub">${esc(it.de)}</div>`
       + (ex.answered ? `<div class="heard ${ex.ok ? "ok" : "bad"}">Gehört: „${esc(ex.heard || "–")}“</div>` : "");
+  } else if (ex.sx){
+    left = `<div class="q-kick">${ex.type === "type" ? "✍️ Schreib den ganzen Satz" : "🧱 Bau den Satz aus Bausteinen"}</div>${badge}<div class="q-main de ${ex.sx.de.length > 40 ? "s" : "m"}">${esc(ex.sx.de)}</div>`
+      + (ex.answered ? `<div class="reveal"><div class="es s">${markSol(ex.sx.en, ex.ok ? null : ex.result && ex.result.marks)}</div><div style="display:flex;gap:10px;align-items:center">${spk(ex.sx.en, "sm")}<button class="slow" data-act="say" data-text="${esc(ex.sx.en)}" data-slow="1">🐢 langsam</button></div><div class="explain">💡 ${esc(it.es)} = ${esc(it.de)}</div><details class="lx-more"><summary>Erklärung</summary>${useHtml(it)}</details></div>`
+        : ex.type === "type" ? `<div class="vt-scaf s" aria-label="Schreibhilfe: Anfangsbuchstaben">${vtScaffold(ex.sx.en).split("\u2003").map(w => `<span class="nw">${esc(w)}</span>`).join(" ")}</div>` : `<div class="q-sub">Tippe die Bausteine in der richtigen Reihenfolge an. Zwei bleiben übrig.</div>`);
   } else if (ex.type === "type" && ex.dict){
     left = `<div class="q-kick">Hör zu und schreib es auf</div>${badge}` + (ex.answered ? `<div class="q-main de ${deSize}">${esc(it.de)}</div>` + revealHtml : `${spk(it.say, "xl")}<button class="slow" data-act="say" data-text="${esc(it.say)}" data-slow="1">🐢 langsamer abspielen</button>${nsCard("ex:" + S.idx, "nsSkip")}`);
   } else if (ex.type === "type" && ex.test){
@@ -3325,7 +3382,7 @@ function vSession(){
       <div class="bank">${ex.bank.map((b, i) => `<button class="chip ${letter} ${b.used ? "used" : ""}" data-act="place" data-i="${i}" ${ex.answered ? "disabled" : ""}>${esc(b.t)}</button>`).join("")}</div>`;
   } else if (ex.type === "type" || ex.type === "cloze" || ex.type === "pastgap"){
     right = `<div class="typebox ${ex.answered ? (ex.result && ex.result.res === "wrong" ? "bad" : "ok") : ""}" data-tip="${LX ? "Fehlende Akzente" : "Fehlende Häkchen und Striche"} und kleine Tippfehler sind okay.">
-      <input id="typein" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${ex.type === "type" ? `${LC.name} eintippen …` : "Lücke füllen …"}" value="${esc(ex.typed)}" ${ex.answered ? "disabled" : ""}></div>`;
+      ${ex.sx ? `<textarea id="typein" rows="2" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="Ganzen Satz auf Englisch schreiben …" ${ex.answered ? "disabled" : ""}>${esc(ex.typed)}</textarea></div>` : `<input id="typein" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${ex.type === "type" ? `${LC.name} eintippen …` : "Lücke füllen …"}" value="${esc(ex.typed)}" ${ex.answered ? "disabled" : ""}></div>`}`;
   } else if (ex.type === "speak"){
     right = `<div class="speakbox"><button class="mic ${ex.listening ? "on" : ""}" data-act="speakStart" ${ex.answered ? "disabled" : ""} aria-label="${ex.listening ? "Aufnahme stoppen" : "Sprechen"}">${ex.listening ? "⏹️" : "🎙️"}</button><div class="mic-l">${ex.answered ? "" : ex.listening ? (ex.live ? "Ich höre: „" + esc(ex.live) + "“ – zum Fertig antippen" : "Ich höre zu … sprich jetzt, dann zum Fertig antippen") : esc(ex.note || "Antippen und den Satz sprechen")}</div></div>`;
   } else if (ex.type === "pairs"){
@@ -3340,6 +3397,7 @@ function vSession(){
     let msg;
     if (ex.type === "pairs") msg = ex.ok ? `<b>${pick(PRAISE)}</b>Alle Paare fehlerfrei gefunden.` : `<b>Geschafft!</b>Mit ${ex.mist.length > 2 ? "einigen Fehlern" : "einem Fehler"} – weiter so.`;
     else if (ex.result && checkMsg(ex.result, it)) msg = checkMsg(ex.result, it);
+    else if (ex.sx) msg = ex.ok ? `<b>${pick(PRAISE)}</b>${esc(ex.sx.en)}` : `<b>${LC.near[3]}</b>${ex.type === "type" ? (ex.result.marks.length ? "Oben ist markiert, was anders ist." : "Bei dir war ein Wort zu viel.") : "Oben steht der richtige Satz."}`;
     else if (ex.ok && (ex.type.startsWith("cloze") || ex.type.startsWith("pastgap"))) msg = `<b>${pick(PRAISE)}</b>${esc(ex.full || it.es)}`;
     else if (ex.ok) msg = `<b>${pick(PRAISE)}</b>${esc(it.es)} = ${esc(it.de)}`;
     else if (ex.type.startsWith("cloze") || ex.type.startsWith("pastgap")) msg = `<b>${LC.near[3]}</b>Richtig ist: <span class="sol">${esc(ex.type.startsWith("pastgap") ? solLabel(it) : ex.ans || it.answers.join(" · "))}</span>`;
@@ -3347,7 +3405,7 @@ function vSession(){
     if (it && it.alts && it.alts.length && (ex.type === "build_s" || ex.type === "type" || ex.type === "mc_n2t")) msg += `<span class="alt">Auch richtig: ${it.alts.map(esc).join(" · ")}</span>`;
     if (ex.type === "speak" && ex.heard) msg += `<span class="alt">🎙️ Erkannt: „${esc(ex.heard)}“</span>`;
     if (!ex.ok && ex.type !== "pairs"){ let ew = ""; try { ew = errWhy(ex, it); } catch (e) {} if (ew) msg += `<span class="errwhy">🔎 ${esc(ew)}</span>`; }
-    fb = `<div class="fb ${ex.ok ? "ok" : (ex.type === "pairs" ? "ok" : "bad")}${msg.includes('class="errwhy"') || msg.length > 260 ? " long" : ""}"><div class="fb-msg">${msg}</div><div class="fb-btns">${it ? spk(it.say, "md") : ""}<button class="btn ${ex.ok || ex.type === "pairs" ? "ok" : "bad"}" data-act="next">Weiter ↵</button></div></div>`;
+    fb = `<div class="fb ${ex.ok ? "ok" : (ex.type === "pairs" ? "ok" : "bad")}${msg.includes('class="errwhy"') || msg.length > 260 ? " long" : ""}"><div class="fb-msg">${msg}</div><div class="fb-btns">${it ? spk(ex.sx ? ex.sx.en : it.say, "md") : ""}<button class="btn ${ex.ok || ex.type === "pairs" ? "ok" : "bad"}" data-act="next">Weiter ↵</button></div></div>`;
   } else if (ex.type === "speak"){
     fb = `<div class="fb"><div class="fb-msg muted">Die App vergleicht tolerant – kleine Abweichungen sind okay.</div><div class="fb-btns"><button class="btn-ghost" data-act="speakSkip">Überspringen</button></div></div>`;
   } else if (ex.type === "type" || ex.type === "cloze" || ex.type === "pastgap"){
@@ -3357,7 +3415,7 @@ function vSession(){
   } else if (ex.type === "pairs"){
     fb = `<div class="fb"><div class="fb-msg muted">Noch ${ex.items.length - ex.done.length} ${ex.items.length - ex.done.length === 1 ? "Paar" : "Paare"} offen</div><div class="fb-btns"><button class="btn" disabled>Weiter</button></div></div>`;
   } else {
-    fb = `<div class="fb"><div class="fb-msg muted">Wähle eine Antwort – oder drücke 1 bis 4.</div><div class="fb-btns"><button class="btn" disabled>Weiter</button></div></div>`;
+    fb = `<div class="fb"><div class="fb-msg muted">Wähle eine Antwort – oder drücke 1 bis ${ex.opts ? Math.max(4, ex.opts.length) : 4}.</div><div class="fb-btns"><button class="btn" disabled>Weiter</button></div></div>`;
   }
   return `<div class="page wide ex-page area-${areaOf(it)} ${ex.type === "intro" ? "intro" : ex.answered ? (ex.ok || ex.type === "pairs" ? "ans-ok" : "ans-bad") : ""}">
   <div class="ex-head"><button class="back" data-act="back">← Beenden</button><div class="bar pbar"><i style="width:${pct}%"></i></div><div class="ex-count">${it ? `<button class="star ${isStar(it.id) ? "on" : ""}" data-act="star" aria-label="Merken" data-tip="Für später merken">${isStar(it.id) ? "★" : "☆"}</button>` : ""}${Math.min(S.idx + 1, total)} / ${total}</div></div>
@@ -3630,9 +3688,9 @@ const ACTIONS = {
   requiz: () => { const L = SESSION_LAST; VIEW = STACK.pop() || { name: "home", params: {} }; startSession(L.k === "vtest" ? "test" : "quiz", buildQuizQueue(L.k, L.id), L.title); },
   vtKind: el => { SETTINGS.vt = Object.assign({}, SETTINGS.vt, { k: el.dataset.k }); save(KEYS.settings, SETTINGS); render(); },
   vtSize: el => { SETTINGS.vt = Object.assign({}, SETTINGS.vt, { n: +el.dataset.n }); save(KEYS.settings, SETTINGS); render(); },
-  vtGo: () => { SESSION_LAST = { k: "vtest", id: "vtest", title: "Vokabeltest" }; startSession("test", vtQueue(), "Vokabeltest"); },
-  vtAgain: () => { const seen = new Set(), q = shuffle(SESSION.missed.filter(e => { const k = e.item.id + e.forceType + !!e.dict; if (seen.has(k)) return false; seen.add(k); return true; })).map(e => Object.assign({}, e, { retry: true }));
-    VIEW = STACK.pop() || { name: "home", params: {} }; startSession("test", q, "Vokabeltest"); },
+  vtGo: () => { const title = vtSetup().k === "match" ? "Multiple Choice Match" : "Vokabeltest"; SESSION_LAST = { k: "vtest", id: "vtest", title }; startSession("test", vtQueue(), title); },
+  vtAgain: () => { const seen = new Set(), q = shuffle(SESSION.missed.filter(e => { const k = [e.item.id, e.forceType, !!e.dict, e.sent, e.sx].join("|"); if (seen.has(k)) return false; seen.add(k); return true; })).map(e => Object.assign({}, e, { retry: true }));
+    VIEW = STACK.pop() || { name: "home", params: {} }; startSession("test", q, SESSION_LAST ? SESSION_LAST.title : "Vokabeltest"); },
   neg: el => { VIEW.params.neg = el.dataset.v === "1"; render(); },
   tense: el => { VIEW.params.tense = el.dataset.t; render(); },
   flash: el => startFlash(el.dataset.kind, el.dataset.id),
@@ -3666,7 +3724,7 @@ function typeSubmit(){
   const ex = SESSION && SESSION.ex; if (!ex || !["type", "cloze", "pastgap"].includes(ex.type) || ex.answered) return;
   const inp = document.getElementById("typein"); ex.typed = inp ? inp.value : "";
   if (!normT(ex.typed)){ if (inp) inp.focus(); return; }
-  ex.result = typeCheckInfo(ex.item, ex.typed);
+  ex.result = ex.sx ? sxCheck(ex.sx.en, ex.typed) : typeCheckInfo(ex.item, ex.typed);
   finishAnswer(ex.result.res !== "wrong");
 }
 function toast(msg){
@@ -3717,7 +3775,7 @@ document.addEventListener("keydown", e => {
   if (VIEW.name === "session" && SESSION && SESSION.ex){
     const ex = SESSION.ex;
     if (e.key === "Enter"){ e.preventDefault(); if (ex.answered) nextExercise(false); else if (["type", "cloze", "pastgap"].includes(ex.type)) typeSubmit(); else if ((ex.type === "build_s" || ex.type === "build_w") && ex.placed.length) finishAnswer(buildCheck(ex)); return; }
-    if (/^[1-4]$/.test(e.key) && ex.opts && !ex.answered){ const i = +e.key - 1; if (i < ex.opts.length){ ex.chosen = i; finishAnswer(i === ex.correct); } return; }
+    if (/^[1-5]$/.test(e.key) && ex.opts && !ex.answered){ const i = +e.key - 1; if (i < ex.opts.length){ ex.chosen = i; finishAnswer(i === ex.correct); } return; }
     if (e.key === "Backspace" && ex.placed && ex.placed.length && !ex.answered){ e.preventDefault(); const k = ex.placed.length - 1; ex.bank[ex.placed[k]].used = false; ex.placed.splice(k, 1); render(); }
   } else if (VIEW.name === "flash" && FC){
     if (e.key === " "){ e.preventDefault(); ACTIONS.fcflip(); }
@@ -3731,7 +3789,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && SR_
 window.addEventListener("pagehide", () => srKill());
 
 /* Test-Schnittstelle (nur lesend genutzt) */
-window.App = { vtQueue, vtSetup, vtScaffold, typeCheckInfo, LANG, LX, LC, enDay, openWords, dailyWordQueue, startSession, nextExercise, finishAnswer, voiceScore, UNITS, UNIT_ITEMS, unitOpen, unitPct, pathState, curUnitIndex, errWhy, weekSummary, minsToday, weekDone, goalDone, timerTick, timerPoke, TIMER, HARD_ITEMS, HARD_GRAM, BASIC_GRAM, isHard, ITEMS, BY_ID, CAT_ITEMS, VOCAB_CATS, SENTENCE_CATS, VERBS, GRAMMAR, WORD_GROUPS, MIGRATE, VERB_ITEMS, WORD_ITEMS, SENT_ITEMS, GRAM_ITEMS, hardItems, verbItems, typeCheck, typeAnswers, restoreFrom, migrateProg, STAND, P, record, dueItems, mastery, today, buildDailyQueue, buildQuizQueue, makeExercise, chooseType, mcOptions, buildCheck, makePairs, pairsChoose, tipsFor, distractorPool, canBuildWord, canBuildSentence,
+window.App = { matchQueue, sxCheck, sxTokens, vtQueue, vtSetup, vtScaffold, typeCheckInfo, LANG, LX, LC, enDay, openWords, dailyWordQueue, startSession, nextExercise, finishAnswer, voiceScore, UNITS, UNIT_ITEMS, unitOpen, unitPct, pathState, curUnitIndex, errWhy, weekSummary, minsToday, weekDone, goalDone, timerTick, timerPoke, TIMER, HARD_ITEMS, HARD_GRAM, BASIC_GRAM, isHard, ITEMS, BY_ID, CAT_ITEMS, VOCAB_CATS, SENTENCE_CATS, VERBS, GRAMMAR, WORD_GROUPS, MIGRATE, VERB_ITEMS, WORD_ITEMS, SENT_ITEMS, GRAM_ITEMS, hardItems, verbItems, typeCheck, typeAnswers, restoreFrom, migrateProg, STAND, P, record, dueItems, mastery, today, buildDailyQueue, buildQuizQueue, makeExercise, chooseType, mcOptions, buildCheck, makePairs, pairsChoose, tipsFor, distractorPool, canBuildWord, canBuildSentence,
   get STATS(){ return STATS; }, get PROG(){ return PROG; }, get SETTINGS(){ return SETTINGS; }, get SESSION(){ return SESSION; }, get VIEW(){ return VIEW; },
   setClock(fn){ clock = fn; }, voiceOK, render, pickVoice, esc, INTERVALS, CL, cloudFlush, ONLINE };
 if (ONLINE){ if (window.FBSDK) cloudInit(); else { window.addEventListener("fbsdk", cloudInit, { once: true }); setTimeout(() => { if (!window.FBSDK && !CL.ready){ cloudInit(); render(); } }, 15000); } }
